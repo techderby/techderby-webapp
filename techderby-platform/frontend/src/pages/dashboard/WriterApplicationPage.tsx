@@ -20,7 +20,7 @@ export default function WriterApplicationPage() {
   const populatedFromApplication = useRef<number | null>(null);
 
   const applicationQuery = useQuery<WriterApplication | null>({
-    queryKey: ['writer-application'],
+    queryKey: ['writer-application', user?.id],
     queryFn: () => apiClient.getWriterApplication().then((response) => response.data?.data ?? null),
   });
 
@@ -32,7 +32,11 @@ export default function WriterApplicationPage() {
     setActivating(true);
     setActivationError('');
     try {
-      await refreshUser();
+      await apiClient.activateWriterAccess();
+      const freshUser = await refreshUser();
+      if (!['editor', 'admin', 'super-admin'].includes(freshUser.memberRole ?? '')) {
+        throw new Error('Writer access is not active.');
+      }
     } catch {
       setActivationError('Your application is approved, but we could not refresh your access. Please try again.');
     } finally {

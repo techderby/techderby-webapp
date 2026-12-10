@@ -611,6 +611,27 @@ export default {
     ctx.body = { data: application };
   },
 
+  async activateWriterAccess(ctx: any) {
+    const user = await requireUser(ctx);
+    if (!user) return;
+    if (user.blocked) return ctx.forbidden('This account is blocked.');
+
+    // Approval is authoritative on the server; never accept a user ID or role
+    // supplied by the browser. This also repairs older, partial approvals.
+    const application = await strapi.db.query(APPLICATION_UID).findOne({ where: { userId: user.id } });
+    if (application?.status !== 'approved') return ctx.forbidden('An approved writer application is required.');
+
+    await strapi.db.connection('up_users')
+      .where({ id: user.id, member_role: 'member', blocked: false })
+      .update({ member_role: 'editor', updated_at: new Date().toISOString() });
+
+    const freshUser = await currentUser(ctx);
+    if (!freshUser || freshUser.blocked || !WRITER_ROLES.has(freshUser.member_role)) {
+      return ctx.forbidden('Writer access could not be activated. Please contact an administrator.');
+    }
+    ctx.body = { memberRole: freshUser.member_role };
+  },
+
   async applyWriter(ctx: any) {
     const user = await requireUser(ctx);
     if (!user) return;

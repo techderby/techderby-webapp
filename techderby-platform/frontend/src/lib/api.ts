@@ -135,6 +135,7 @@ export const apiClient = {
 
   // ── Editorial / The Wire ──────────────────────────────────────────────────
   getWriterApplication: () => api.get('/api/editorial/application'),
+  activateWriterAccess: () => api.post('/api/editorial/application/activate'),
   applyAsWriter: (data: { motivation: string; experience: string; portfolioUrl: string; topics: string[] }) =>
     api.post('/api/editorial/application', data),
   getMyArticles: () => api.get('/api/editorial/me/articles'),

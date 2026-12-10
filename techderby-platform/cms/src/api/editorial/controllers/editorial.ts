@@ -228,7 +228,7 @@ async function requireUser(ctx: any) {
 async function requireWriter(ctx: any) {
   const user = await requireUser(ctx);
   if (!user) return null;
-  const role = user.memberRole ?? user.member_role;
+  const role = user.member_role;
   if (!WRITER_ROLES.has(role)) {
     ctx.forbidden('Approved writer access is required.');
     return null;
@@ -239,7 +239,7 @@ async function requireWriter(ctx: any) {
 async function requireAdmin(ctx: any) {
   const user = await requireUser(ctx);
   if (!user) return null;
-  const role = user.memberRole ?? user.member_role;
+  const role = user.member_role;
   if (!ADMIN_ROLES.has(role)) {
     ctx.forbidden('Administrator access is required.');
     return null;
@@ -676,7 +676,7 @@ export default {
   async applyWriter(ctx: any) {
     const user = await requireUser(ctx);
     if (!user) return;
-    const role = user.memberRole ?? user.member_role;
+    const role = user.member_role;
     if (WRITER_ROLES.has(role)) return ctx.badRequest('You already have writer access.');
     const existing = await strapi.db.query(APPLICATION_UID).findOne({ where: { userId: user.id } });
     if (existing?.status === 'pending' || existing?.status === 'approved') return ctx.badRequest('You already have an active writer application.');
@@ -788,7 +788,7 @@ export default {
     const documents = strapi.documents(POST_UID) as any;
     const existing = await documents.findOne({ documentId, status: 'draft' }) ?? await documents.findOne({ documentId, status: 'published' });
     if (!existing) return ctx.notFound('Article not found.');
-    const role = user.memberRole ?? user.member_role;
+    const role = user.member_role;
     if (!ADMIN_ROLES.has(role) && Number(existing.authorUserId) !== Number(user.id)) return ctx.forbidden('You can only edit your own articles.');
 
     let stored: any;
@@ -825,7 +825,7 @@ export default {
     const documents = strapi.documents(POST_UID) as any;
     const existing = await documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] });
     if (!existing) return ctx.notFound('Article not found.');
-    const role = user.memberRole ?? user.member_role;
+    const role = user.member_role;
     if (!ADMIN_ROLES.has(role) && Number(existing.authorUserId) !== Number(user.id)) return ctx.forbidden('You can only submit your own articles.');
     try {
       validateArticleForPublication(existing);

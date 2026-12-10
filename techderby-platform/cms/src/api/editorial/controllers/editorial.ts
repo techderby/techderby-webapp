@@ -1,3 +1,4 @@
+import { activateWriterAccess } from '../../../utils/writer-access';
 import { ARTICLE_CATEGORIES as CMS_ARTICLE_CATEGORIES } from '../../../constants/article-categories';
 import sanitizeHtml from 'sanitize-html';
 import {
@@ -669,6 +670,8 @@ export default {
     ctx.set('Cache-Control', 'private, no-store');
     ctx.body = { data: application };
   },
+
+  activateWriterAccess,
 
   async applyWriter(ctx: any) {
     const user = await requireUser(ctx);

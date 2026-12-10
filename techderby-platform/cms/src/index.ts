@@ -34,6 +34,7 @@ const AUTHENTICATED_ACTIONS = [
   'api::event.event.updateForAdmin',
   'api::editorial.editorial.applicationStatus',
   'api::editorial.editorial.applyWriter',
+  'api::editorial.editorial.activateWriterAccess',
   'api::editorial.editorial.myArticles',
   'api::editorial.editorial.createArticle',
   'api::editorial.editorial.uploadArticleAssets',

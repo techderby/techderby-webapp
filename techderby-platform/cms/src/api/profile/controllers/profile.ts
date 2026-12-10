@@ -34,7 +34,8 @@ function sanitize(user: Record<string, any>) {
   if (parsed.updated_at !== undefined && parsed.updatedAt === undefined) parsed.updatedAt = parsed.updated_at;
   if (parsed.first_name !== undefined && parsed.firstName === undefined) parsed.firstName = parsed.first_name;
   if (parsed.last_name !== undefined && parsed.lastName === undefined) parsed.lastName = parsed.last_name;
-  if (parsed.member_role !== undefined && parsed.memberRole === undefined) parsed.memberRole = parsed.member_role;
+  // Approval writes member_role. A legacy memberRole column must not override it.
+  parsed.memberRole = parsed.member_role ?? 'member';
   if (parsed.is_visible !== undefined && parsed.isVisible === undefined) parsed.isVisible = parsed.is_visible;
   if (parsed.social_links !== undefined && parsed.socialLinks === undefined) parsed.socialLinks = parsed.social_links;
 

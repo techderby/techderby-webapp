@@ -4,53 +4,55 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WriterApplicationPage from '../pages/dashboard/WriterApplicationPage';
 import { apiClient } from '../lib/api';
+import { AuthProvider } from '../contexts/AuthContext';
 
-const auth = vi.hoisted(() => ({ user: { id: 7, memberRole: 'member' }, refreshUser: vi.fn() }));
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('../lib/api', () => ({ apiClient: { getWriterApplication: vi.fn(), activateWriterAccess: vi.fn() } }));
+vi.mock('../lib/api', () => ({ apiClient: { getMyProfile: vi.fn(), getWriterApplication: vi.fn(), activateWriterAccess: vi.fn() } }));
+
+const member = { id: 7, memberRole: 'member' };
+const writer = { ...member, memberRole: 'editor' };
 
 function renderPage() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <WriterApplicationPage />
+    <AuthProvider><WriterApplicationPage /></AuthProvider>
   </QueryClientProvider>);
 }
 
 describe('writer access activation', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    auth.user.memberRole = 'member';
+    vi.resetAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    sessionStorage.setItem('td_jwt', 'test-token');
+    sessionStorage.setItem('td_user', JSON.stringify(member));
+    vi.mocked(apiClient.getMyProfile)
+      .mockResolvedValueOnce({ data: member } as never)
+      .mockResolvedValue({ data: writer } as never);
     vi.mocked(apiClient.getWriterApplication).mockResolvedValue({ data: { data: { id: 12, status: 'approved' } } } as never);
     vi.mocked(apiClient.activateWriterAccess).mockResolvedValue({ data: { memberRole: 'editor' } } as never);
-    auth.refreshUser.mockImplementation(async () => {
-      auth.user = { id: 7, memberRole: 'editor' };
-      return auth.user;
-    });
   });
 
   it('repairs access before refreshing the profile and shows the writer workspace', async () => {
-    const view = renderPage();
-    await waitFor(() => expect(auth.refreshUser).toHaveBeenCalledTimes(1));
-    // The mocked auth object needs an explicit render to simulate its provider notification.
-    view.rerender(<QueryClientProvider client={new QueryClient()}><WriterApplicationPage /></QueryClientProvider>);
+    renderPage();
     expect(await screen.findByText('Writer access active')).toBeInTheDocument();
     expect(apiClient.activateWriterAccess).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(apiClient.activateWriterAccess).mock.invocationCallOrder[0]).toBeLessThan(auth.refreshUser.mock.invocationCallOrder[0]);
+    expect(vi.mocked(apiClient.activateWriterAccess).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(apiClient.getMyProfile).mock.invocationCallOrder[1]);
+    expect(JSON.parse(sessionStorage.getItem('td_user')!).memberRole).toBe('editor');
   });
 
   it('allows retry after a failed activation', async () => {
     vi.mocked(apiClient.activateWriterAccess).mockRejectedValueOnce(new Error('Unavailable'));
     renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('could not refresh your access');
-    expect(auth.refreshUser).not.toHaveBeenCalled();
+    expect(apiClient.getMyProfile).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Retry access refresh' }));
     expect(await screen.findByText('Writer access active')).toBeInTheDocument();
   });
 
   it('reports a profile that still has member access instead of silently succeeding', async () => {
-    auth.refreshUser.mockResolvedValue({ id: 7, memberRole: 'member' });
+    vi.mocked(apiClient.getMyProfile).mockResolvedValue({ data: member } as never);
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await waitFor(() => expect(auth.refreshUser).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiClient.getMyProfile).toHaveBeenCalledTimes(2));
   });
 
   it('does not activate pending applications', async () => {
@@ -58,5 +60,23 @@ describe('writer access activation', () => {
     renderPage();
     expect(await screen.findByText('Application under review')).toBeInTheDocument();
     expect(apiClient.activateWriterAccess).not.toHaveBeenCalled();
+  });
+
+  it('does not activate users who already have writer access', async () => {
+    sessionStorage.setItem('td_user', JSON.stringify(writer));
+    vi.mocked(apiClient.getMyProfile).mockReset().mockResolvedValue({ data: writer } as never);
+    renderPage();
+    expect(await screen.findByText('Writer access active')).toBeInTheDocument();
+    expect(apiClient.activateWriterAccess).not.toHaveBeenCalled();
+    expect(apiClient.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows retry when activation succeeds but the profile refresh fails', async () => {
+    vi.mocked(apiClient.getMyProfile).mockRejectedValueOnce(new Error('Unavailable'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry access refresh' }));
+    expect(await screen.findByText('Writer access active')).toBeInTheDocument();
+    expect(apiClient.activateWriterAccess).toHaveBeenCalledTimes(2);
   });
 });

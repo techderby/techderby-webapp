@@ -1,7 +1,7 @@
 name: CI
 
 # Runs on every push and pull request to any branch.
-# Lints and tests the frontend; confirms the CMS can build.
+# Lints and tests the frontend; tests the CMS controllers and confirms it can build.
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
 
 jobs:
   frontend:
-    name: Frontend — lint & test
+    name: Frontend - lint & test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,11 +35,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Run tests
-        run: npm test
+      - name: Run frontend tests
+        run: npm test -- src/tests
 
   cms-build:
-    name: CMS — build check
+    name: CMS - tests & build check
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -57,6 +57,16 @@ jobs:
         # native binaries (@swc/core, @rollup etc). Deleting it forces npm to
         # resolve the correct binaries for this Linux runner.
         run: rm -f package-lock.json && npm install
+
+      # Controller tests use the frontend's Vitest runner and import CMS modules.
+      # Both packages must be installed in this job; jobs do not share dependencies.
+      - name: Install test runner dependencies
+        working-directory: techderby-platform/frontend
+        run: npm ci
+
+      - name: Run CMS controller tests
+        working-directory: techderby-platform/frontend
+        run: npm test -- tests/writer-activation-server.test.ts
 
       - name: Build Strapi
         run: npm run build

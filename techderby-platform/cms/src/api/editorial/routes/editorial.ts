@@ -8,6 +8,7 @@ export default {
     { method: 'POST', path: '/wire/articles/:documentId/like', handler: 'api::editorial.editorial.toggleLike', config: { auth: false } },
     { method: 'GET', path: '/editorial/application', handler: 'api::editorial.editorial.applicationStatus' },
     { method: 'POST', path: '/editorial/application', handler: 'api::editorial.editorial.applyWriter' },
+    { method: 'POST', path: '/editorial/application/activate', handler: 'api::editorial.editorial.activateWriterAccess' },
     { method: 'GET', path: '/editorial/me/articles', handler: 'api::editorial.editorial.myArticles' },
     { method: 'POST', path: '/editorial/articles', handler: 'api::editorial.editorial.createArticle' },
     { method: 'POST', path: '/editorial/article-assets', handler: 'api::editorial.editorial.uploadArticleAssets' },

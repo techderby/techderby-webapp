@@ -11,7 +11,7 @@ interface AuthContextValue {
   register: (input: RegisterInput) => Promise<void>;
   logout: () => void;
   updateProfile: (data: ProfileUpdateInput) => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<AuthUser>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -135,12 +135,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const refreshUser = useCallback(async () => {
-    if (!jwt) return;
+    if (!jwt) throw new Error('Not authenticated');
     const res = await apiClient.getMyProfile();
     const freshUser = res.data as AuthUser;
     setUser(freshUser);
     const storage = localStorage.getItem(JWT_KEY) ? localStorage : sessionStorage;
     storage.setItem(USER_KEY, JSON.stringify(freshUser));
+    return freshUser;
   }, [jwt]);
 
   return (

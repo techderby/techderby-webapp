@@ -50,6 +50,14 @@ describe('server writer activation', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('does not report success if the role update did not take effect', async () => {
+    const { ctx, update } = setup('approved');
+    update.mockResolvedValueOnce(0);
+    await activateWriterAccess(ctx);
+    expect(ctx.forbidden).toHaveBeenCalled();
+    expect(ctx.body).toBeUndefined();
+  });
+
   it('rejects unauthenticated requests', async () => {
     const { ctx, update } = setup('approved');
     ctx.state.user = undefined as never;
@@ -58,3 +66,4 @@ describe('server writer activation', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+

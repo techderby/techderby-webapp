@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import editorial from '../../cms/src/api/editorial/controllers/editorial';
+import { activateWriterAccess } from '../../cms/src/utils/writer-access';
 
 function setup(status: string | null, role = 'member', blocked = false) {
   const member = { id: 7, member_role: role, blocked };
@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('server writer activation', () => {
   it('repairs approved members using only the authenticated user ID', async () => {
     const { ctx, member, where, findOne } = setup('approved');
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(findOne).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(where).toHaveBeenCalledWith({ id: 7, member_role: 'member', blocked: false });
     expect(member.member_role).toBe('editor');
@@ -31,21 +31,21 @@ describe('server writer activation', () => {
 
   it.each([null, 'pending', 'rejected'])('rejects applications with status %s', async (status) => {
     const { ctx, update } = setup(status);
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(ctx.forbidden).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
 
   it.each(['editor', 'admin', 'super-admin'])('preserves existing %s access', async (role) => {
     const { ctx, member } = setup('approved', role);
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(member.member_role).toBe(role);
     expect(ctx.body).toEqual({ memberRole: role });
   });
 
   it('rejects blocked accounts', async () => {
     const { ctx, update } = setup('approved', 'member', true);
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(ctx.forbidden).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
@@ -53,7 +53,7 @@ describe('server writer activation', () => {
   it('does not report success if the role update did not take effect', async () => {
     const { ctx, update } = setup('approved');
     update.mockResolvedValueOnce(0);
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(ctx.forbidden).toHaveBeenCalled();
     expect(ctx.body).toBeUndefined();
   });
@@ -61,7 +61,7 @@ describe('server writer activation', () => {
   it('rejects unauthenticated requests', async () => {
     const { ctx, update } = setup('approved');
     ctx.state.user = undefined as never;
-    await editorial.activateWriterAccess(ctx);
+    await activateWriterAccess(ctx);
     expect(ctx.unauthorized).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });

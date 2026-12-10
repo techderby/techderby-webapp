@@ -1,3 +1,4 @@
+import { activateWriterAccess } from '../../../utils/writer-access';
 import { ARTICLE_CATEGORIES as CMS_ARTICLE_CATEGORIES } from '../../../constants/article-categories';
 import sanitizeHtml from 'sanitize-html';
 import {
@@ -246,6 +247,32 @@ async function requireAdmin(ctx: any) {
   return user;
 }
 
+/**
+ * Reconcile an approved writer application with the member's actual access.
+ *
+ * Writer applications and users live in separate tables. Keeping this operation
+ * idempotent means an approved application can safely repair a previous partial
+ * approval (for example, if the application update succeeded but the role update
+ * did not). Existing admin and super-admin roles are never downgraded.
+ */
+async function ensureWriterAccess(userId: number) {
+  const knex = strapi.db.connection;
+  const member = await knex('up_users').where({ id: userId }).first('member_role');
+  if (!member) return false;
+  if (WRITER_ROLES.has(member.member_role)) return true;
+
+  await knex('up_users')
+    .where({ id: userId })
+    .whereNotIn('member_role', [...WRITER_ROLES])
+    .update({
+      member_role: 'editor',
+      updated_at: new Date().toISOString(),
+    });
+
+  const updatedMember = await knex('up_users').where({ id: userId }).first('member_role');
+  return Boolean(updatedMember && WRITER_ROLES.has(updatedMember.member_role));
+}
+
 function displayName(user: any) {
   const first = user.firstName ?? user.first_name ?? '';
   const last = user.lastName ?? user.last_name ?? '';
@@ -308,12 +335,28 @@ function parseArticle(body: Record<string, unknown> = {}) {
   const hasArticleContent = contentFormat === 'html'
     ? Boolean(articleText(content) || /<img\b/i.test(content) || /<table\b/i.test(content))
     : Boolean(content);
-  if (!title || !excerpt || !hasArticleContent) throw new InputError('Title, excerpt and article content are required.');
+  // A draft only needs a title so writers can save work in progress and return
+  // later. Publication readiness is enforced when the article is submitted or
+  // published, rather than while it is being drafted.
+  if (!title) throw new InputError('Enter a title before saving your draft.');
   if (title.length > 200) throw new InputError('The title must be 200 characters or fewer.');
   if (excerpt.length > 600) throw new InputError('The excerpt must be 600 characters or fewer.');
   if (content.length > 250_000) throw new InputError('The article content is too large.');
   if (!ARTICLE_CATEGORIES.has(category)) throw new InputError('Select a valid article category.');
   return { title, excerpt, content, contentFormat, category, tags };
+}
+
+function validateArticleForPublication(article: any) {
+  const contentFormat = ARTICLE_CONTENT_FORMATS.has(article?.contentFormat) ? article.contentFormat : 'markdown';
+  const content = String(article?.content ?? '').trim();
+  const hasArticleContent = contentFormat === 'html'
+    ? Boolean(articleText(content) || /<img\b/i.test(content) || /<table\b/i.test(content))
+    : Boolean(content);
+
+  if (!field(article?.title) || !field(article?.excerpt) || !hasArticleContent) {
+    throw new InputError('Title, excerpt and article content are required before submission.');
+  }
+  if (!publicImage(article)) throw new InputError('Select a featured image before submission.');
 }
 
 async function allArticleDocuments() {
@@ -608,29 +651,27 @@ export default {
     const user = await requireUser(ctx);
     if (!user) return;
     const application = await strapi.db.query(APPLICATION_UID).findOne({ where: { userId: user.id } });
+
+    // Self-heal applications that were approved without the corresponding user
+    // role being persisted. This also repairs users affected before this fix.
+    if (application?.status === 'approved' && !WRITER_ROLES.has(user.member_role)) {
+      try {
+        const accessGranted = await ensureWriterAccess(user.id);
+        if (!accessGranted) {
+          strapi.log.error(`[editorial] Approved writer ${user.id} could not be granted writer access.`);
+          return ctx.internalServerError('Your application is approved, but writer access could not be granted. Please contact an administrator.');
+        }
+      } catch (error) {
+        strapi.log.error(`[editorial] Failed to reconcile writer access for user ${user.id}`, error);
+        return ctx.internalServerError('Your application is approved, but writer access could not be granted. Please contact an administrator.');
+      }
+    }
+
+    ctx.set('Cache-Control', 'private, no-store');
     ctx.body = { data: application };
   },
 
-  async activateWriterAccess(ctx: any) {
-    const user = await requireUser(ctx);
-    if (!user) return;
-    if (user.blocked) return ctx.forbidden('This account is blocked.');
-
-    // Approval is authoritative on the server; never accept a user ID or role
-    // supplied by the browser. This also repairs older, partial approvals.
-    const application = await strapi.db.query(APPLICATION_UID).findOne({ where: { userId: user.id } });
-    if (application?.status !== 'approved') return ctx.forbidden('An approved writer application is required.');
-
-    await strapi.db.connection('up_users')
-      .where({ id: user.id, member_role: 'member', blocked: false })
-      .update({ member_role: 'editor', updated_at: new Date().toISOString() });
-
-    const freshUser = await currentUser(ctx);
-    if (!freshUser || freshUser.blocked || !WRITER_ROLES.has(freshUser.member_role)) {
-      return ctx.forbidden('Writer access could not be activated. Please contact an administrator.');
-    }
-    ctx.body = { memberRole: freshUser.member_role };
-  },
+  activateWriterAccess,
 
   async applyWriter(ctx: any) {
     const user = await requireUser(ctx);
@@ -694,14 +735,14 @@ export default {
     let stored: any;
     try {
       const input = parseArticle(ctx.request.body);
-      stored = storeArticleImage(uploadedImage(ctx));
+      if (uploadedImage(ctx)) stored = storeArticleImage(uploadedImage(ctx));
       const documents = strapi.documents(POST_UID) as any;
       const article = await documents.create({
         status: 'draft',
         data: {
           ...input,
           slug: await uniqueSlug(input.title),
-          featuredImageUrl: stored.publicPath,
+          featuredImageUrl: stored?.publicPath ?? null,
           author: displayName(user),
           authorUserId: user.id,
           workflowStatus: 'draft',
@@ -782,10 +823,16 @@ export default {
     if (!user) return;
     const documentId = field(ctx.params?.documentId);
     const documents = strapi.documents(POST_UID) as any;
-    const existing = await documents.findOne({ documentId, status: 'draft' });
+    const existing = await documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] });
     if (!existing) return ctx.notFound('Article not found.');
     const role = user.memberRole ?? user.member_role;
     if (!ADMIN_ROLES.has(role) && Number(existing.authorUserId) !== Number(user.id)) return ctx.forbidden('You can only submit your own articles.');
+    try {
+      validateArticleForPublication(existing);
+    } catch (error) {
+      if (error instanceof InputError) return ctx.badRequest(error.message);
+      throw error;
+    }
     const updated = await documents.update({ documentId, data: { workflowStatus: 'pending-review', reviewNotes: null } });
     ctx.body = { data: serialiseArticle(updated) };
   },
@@ -873,6 +920,19 @@ export default {
       return ctx.internalServerError('The writer application could not be reviewed.');
     }
 
+    if (status === 'approved') {
+      try {
+        const accessGranted = await ensureWriterAccess(application.userId);
+        if (!accessGranted) {
+          strapi.log.error(`[editorial] Application ${id} was approved but writer access was not persisted for user ${application.userId}.`);
+          return ctx.internalServerError('The application was approved, but writer access could not be granted. Ask the member to retry from their writer application page.');
+        }
+      } catch (error) {
+        strapi.log.error(`[editorial] Application ${id} was approved but writer access reconciliation failed`, error);
+        return ctx.internalServerError('The application was approved, but writer access could not be granted. Ask the member to retry from their writer application page.');
+      }
+    }
+
     try {
       await sendWriterApplicationDecisionEmail(updated);
     } catch (error) {
@@ -888,10 +948,18 @@ export default {
     const reviewNotes = field(ctx.request.body?.reviewNotes);
     if (!WORKFLOW_STATUSES.has(status) || status === 'draft') return ctx.badRequest('Invalid review status.');
     const documents = strapi.documents(POST_UID) as any;
-    const existing = await documents.findOne({ documentId, status: 'draft' });
+    const existing = await documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] });
     if (!existing) return ctx.notFound('Article not found.');
     if (status === 'published' && existing.workflowStatus === 'published') {
       return ctx.badRequest('This article is already published and has no pending revision.');
+    }
+    if (status === 'published') {
+      try {
+        validateArticleForPublication(existing);
+      } catch (error) {
+        if (error instanceof InputError) return ctx.badRequest(error.message);
+        throw error;
+      }
     }
 
     const updated = await documents.update({

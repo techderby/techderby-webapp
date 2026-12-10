@@ -44,7 +44,7 @@ describe('writer access activation', () => {
     renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('could not refresh your access');
     expect(apiClient.getMyProfile).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Activate writer access' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry access refresh' }));
     expect(await screen.findByText('Writer access active')).toBeInTheDocument();
   });
 
@@ -75,7 +75,7 @@ describe('writer access activation', () => {
     vi.mocked(apiClient.getMyProfile).mockRejectedValueOnce(new Error('Unavailable'));
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Activate writer access' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry access refresh' }));
     expect(await screen.findByText('Writer access active')).toBeInTheDocument();
     expect(apiClient.activateWriterAccess).toHaveBeenCalledTimes(2);
   });

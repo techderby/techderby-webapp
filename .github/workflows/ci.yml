@@ -22,7 +22,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: techderby-platform/frontend/package-lock.json
 
@@ -50,13 +50,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies
-        # The package-lock.json was generated on Windows and omits Linux optional
-        # native binaries (@swc/core, @rollup etc). Deleting it forces npm to
-        # resolve the correct binaries for this Linux runner.
-        run: rm -f package-lock.json && npm install
+        run: npm ci
 
       # Controller tests use the frontend's Vitest runner and import CMS modules.
       # Both packages must be installed in this job; jobs do not share dependencies.

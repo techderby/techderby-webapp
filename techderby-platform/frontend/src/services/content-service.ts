@@ -14,7 +14,7 @@ const eventSpeakerCardSchema = z.object({
   outcomes: z.array(z.string()),
 });
 
-const eventSchema: z.ZodType<Event, z.ZodTypeDef, unknown> = z.object({
+const eventSchema: z.ZodType<Event, unknown> = z.object({
   id: z.number(),
   documentId: z.string().optional(),
   title: z.string(),
@@ -130,7 +130,7 @@ const programmeSchema = z.object({
   description: z.string(),
 });
 
-function normalizeResponse<T>(payload: unknown, schema: z.ZodType<T, z.ZodTypeDef, unknown>): T[] {
+function normalizeResponse<T>(payload: unknown, schema: z.ZodType<T, unknown>): T[] {
   if (Array.isArray(payload)) {
     return z.array(schema).parse(payload);
   }

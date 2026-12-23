@@ -93,13 +93,16 @@ describe('Article draft saving', () => {
     renderEditor('/dashboard/articles/draft-document-id/edit');
 
     const title = await screen.findByRole('textbox', { name: /Title/ });
-    expect(title).toHaveValue('Working title');
+    // The field can render before the effect copies the fetched draft into form state.
+    await waitFor(() => expect(title).toHaveValue('Working title'));
     await user.clear(title);
     await user.type(title, 'Revised working title');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
     await waitFor(() => expect(apiClient.updateArticle).toHaveBeenCalledTimes(1));
     expect(apiClient.updateArticle).toHaveBeenCalledWith('draft-document-id', expect.any(FormData));
+    const payload = vi.mocked(apiClient.updateArticle).mock.calls[0][1];
+    expect(payload.get('title')).toBe('Revised working title');
     expect(apiClient.createArticle).not.toHaveBeenCalled();
     expect(await screen.findByRole('status')).toHaveTextContent('Draft saved');
   });

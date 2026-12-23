@@ -154,78 +154,80 @@ export default function InsightDetailPage() {
           ) : null}
 
           {!isLoading && !isError && insight ? (
-            <div className="mx-auto max-w-3xl">
+            <div>
               {/* Featured image */}
               <div className="-mt-20 relative z-10">
                 <img
                   src={toAssetUrl(insight.featuredImageUrl || insight.featuredImage)}
                   alt={insight.title}
-                  className="h-64 w-full rounded-2xl border border-slate-200 object-cover shadow-xl md:h-96"
+                  className="h-auto w-full rounded-2xl border border-slate-200 shadow-xl"
                   loading="lazy"
                 />
               </div>
 
-              {/* Tags */}
-              {insight.tags.length > 0 ? (
-                <div className="mt-6 flex flex-wrap gap-2">
-                  {insight.tags.map((tag) => (
-                    <span key={tag} className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-sky-700">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              {/* Article body */}
-              <div className="mt-8 border-t border-slate-200 pt-8">
-                <div
-                  className="article-rich-content max-w-none"
-                  dangerouslySetInnerHTML={{ __html: renderArticleContent(insight.content, insight.contentFormat) }}
-                />
-              </div>
-
-              <div className="mt-10 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
-                <button onClick={toggleLike} className={`rounded-full px-5 py-2.5 text-sm font-bold transition ${liked ? 'bg-orange-500 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:border-orange-300'}`}>
-                  {liked ? 'Liked' : 'Like'} · {likeCount}
-                </button>
-                <span className="text-sm text-slate-500">{insight.readCount ?? 0} reads</span>
-                <span className="text-sm text-slate-500">{commentsQuery.data?.length ?? insight.commentCount ?? 0} comments</span>
-              </div>
-
-              <section className="mt-12 border-t border-slate-200 pt-9">
-                <h2 className="text-2xl font-black text-slate-900">Discussion</h2>
-                <div className="mt-6 space-y-4">
-                  {(commentsQuery.data ?? []).map((comment) => (
-                    <article key={comment.id} className="rounded-xl border border-slate-200 bg-white p-4">
-                      <div className="flex justify-between gap-3"><p className="font-bold text-slate-900">{comment.name}</p><time className="text-xs text-slate-400">{formatInsightDate(comment.createdAt)}</time></div>
-                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{comment.content}</p>
-                    </article>
-                  ))}
-                  {!commentsQuery.isLoading && !(commentsQuery.data?.length) ? <p className="text-sm text-slate-500">Be the first to comment.</p> : null}
-                </div>
-                <form onSubmit={submitComment} className="mt-7 grid gap-4 rounded-2xl bg-slate-50 p-5 sm:grid-cols-2">
-                  <input aria-label="Your name" required value={commentName} onChange={(e) => setCommentName(e.target.value)} placeholder="Your name" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500" />
-                  <input aria-label="Email address (not published)" type="email" value={commentEmail} onChange={(e) => setCommentEmail(e.target.value)} placeholder="Email (not published)" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500" />
-                  <textarea aria-label="Comment" required value={commentContent} onChange={(e) => setCommentContent(e.target.value)} placeholder="Join the discussion…" className="min-h-28 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500 sm:col-span-2" />
-                  {commentError ? <p role="alert" className="text-sm text-red-600 sm:col-span-2">{commentError}</p> : null}
-                  <button className="w-fit rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white hover:bg-slate-800">Post comment</button>
-                </form>
-              </section>
-
-              {/* Footer */}
-              <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-8">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-                    {(insight.author || 'T')[0].toUpperCase()}
+              <div className="mx-auto max-w-3xl">
+                {/* Tags */}
+                {insight.tags.length > 0 ? (
+                  <div className="mt-6 flex flex-wrap gap-2">
+                    {insight.tags.map((tag) => (
+                      <span key={tag} className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                        {tag}
+                      </span>
+                    ))}
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{insight.author || 'Tech Derby'}</p>
-                    <p className="text-xs text-slate-500">{formatInsightDate(insight.publishedAt ?? insight.createdAt)}</p>
-                  </div>
+                ) : null}
+
+                {/* Article body */}
+                <div className="mt-8 border-t border-slate-200 pt-8">
+                  <div
+                    className="article-rich-content max-w-none"
+                    dangerouslySetInnerHTML={{ __html: renderArticleContent(insight.content, insight.contentFormat) }}
+                  />
                 </div>
-                <Link to="/wire" className="inline-flex h-10 items-center justify-center rounded-full bg-orange-500 px-6 text-sm font-semibold text-white shadow-lg shadow-orange-900/30 transition-colors hover:bg-orange-600">
-                  More from The Wire
-                </Link>
+
+                <div className="mt-10 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                  <button onClick={toggleLike} className={`rounded-full px-5 py-2.5 text-sm font-bold transition ${liked ? 'bg-orange-500 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:border-orange-300'}`}>
+                    {liked ? 'Liked' : 'Like'} · {likeCount}
+                  </button>
+                  <span className="text-sm text-slate-500">{insight.readCount ?? 0} reads</span>
+                  <span className="text-sm text-slate-500">{commentsQuery.data?.length ?? insight.commentCount ?? 0} comments</span>
+                </div>
+
+                <section className="mt-12 border-t border-slate-200 pt-9">
+                  <h2 className="text-2xl font-black text-slate-900">Discussion</h2>
+                  <div className="mt-6 space-y-4">
+                    {(commentsQuery.data ?? []).map((comment) => (
+                      <article key={comment.id} className="rounded-xl border border-slate-200 bg-white p-4">
+                        <div className="flex justify-between gap-3"><p className="font-bold text-slate-900">{comment.name}</p><time className="text-xs text-slate-400">{formatInsightDate(comment.createdAt)}</time></div>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{comment.content}</p>
+                      </article>
+                    ))}
+                    {!commentsQuery.isLoading && !(commentsQuery.data?.length) ? <p className="text-sm text-slate-500">Be the first to comment.</p> : null}
+                  </div>
+                  <form onSubmit={submitComment} className="mt-7 grid gap-4 rounded-2xl bg-slate-50 p-5 sm:grid-cols-2">
+                    <input aria-label="Your name" required value={commentName} onChange={(e) => setCommentName(e.target.value)} placeholder="Your name" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500" />
+                    <input aria-label="Email address (not published)" type="email" value={commentEmail} onChange={(e) => setCommentEmail(e.target.value)} placeholder="Email (not published)" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500" />
+                    <textarea aria-label="Comment" required value={commentContent} onChange={(e) => setCommentContent(e.target.value)} placeholder="Join the discussion…" className="min-h-28 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500 sm:col-span-2" />
+                    {commentError ? <p role="alert" className="text-sm text-red-600 sm:col-span-2">{commentError}</p> : null}
+                    <button className="w-fit rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white hover:bg-slate-800">Post comment</button>
+                  </form>
+                </section>
+
+                {/* Footer */}
+                <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-8">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                      {(insight.author || 'T')[0].toUpperCase()}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{insight.author || 'Tech Derby'}</p>
+                      <p className="text-xs text-slate-500">{formatInsightDate(insight.publishedAt ?? insight.createdAt)}</p>
+                    </div>
+                  </div>
+                  <Link to="/wire" className="inline-flex h-10 items-center justify-center rounded-full bg-orange-500 px-6 text-sm font-semibold text-white shadow-lg shadow-orange-900/30 transition-colors hover:bg-orange-600">
+                    More from The Wire
+                  </Link>
+                </div>
               </div>
             </div>
           ) : null}

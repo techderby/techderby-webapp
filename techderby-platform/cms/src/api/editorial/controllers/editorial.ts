@@ -476,7 +476,7 @@ async function sendWriterApplicationDecisionEmail(application: any) {
 
   const approved = status === 'approved';
   const frontendUrl = (process.env.PUBLIC_FRONTEND_URL ?? 'http://localhost:3000').replace(/\/$/, '');
-  const applicationUrl = `${frontendUrl}/dashboard/writer-application`;
+  const applicationUrl = `${frontendUrl}/dashboard/${approved ? 'articles' : 'writer-application'}`;
   const name = field(application.name) || 'Tech Derby member';
   const reviewNotes = field(application.reviewNotes);
   const heading = approved ? 'Your writer application has been approved' : 'An update on your writer application';
@@ -496,6 +496,27 @@ async function sendWriterApplicationDecisionEmail(application: any) {
     subject: heading,
     html,
     text,
+  });
+}
+
+async function sendAuthorPublishedEmail(article: any) {
+  if (!article?.authorUserId) return;
+  const writer = await strapi.db.connection('up_users').where({ id: article.authorUserId }).first();
+  if (!writer?.email) {
+    strapi.log.warn(`[editorial] Article ${article.documentId} published but its author has no email address.`);
+    return;
+  }
+  const name = field(writer.first_name) || field(writer.username) || 'Tech Derby writer';
+  const frontendUrl = (process.env.PUBLIC_FRONTEND_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+  const link = `${frontendUrl}/wire/${encodeURIComponent(article.slug)}`;
+  const heading = 'Congratulations! Your article is published';
+  const summary = `Your article, “${article.title}”, is now live on The Wire. Thank you for sharing your knowledge with the Tech Derby community.`;
+  await strapi.plugin('email').service('email').send({
+    from: process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>',
+    to: writer.email,
+    subject: heading,
+    text: `Hello ${name},\n\n${heading}\n\n${summary}\n\nRead and share your article: ${link}`,
+    html: `<!doctype html><html><body style="margin:0;background:#eef2f7;font-family:Arial,sans-serif;"><div style="max-width:600px;margin:28px auto;background:#fff;border-radius:18px;overflow:hidden;"><div style="padding:28px 36px;background:#0f172a;color:#fff;font-size:24px;font-weight:800;">Tech Derby <span style="color:#38bdf8;">The Wire</span></div><div style="padding:36px;"><p>Hello ${escapeHtml(name)},</p><h1 style="color:#0f172a;font-size:28px;">${heading}</h1><p style="color:#475569;line-height:25px;">${escapeHtml(summary)}</p><a href="${escapeHtml(link)}" style="display:inline-block;padding:13px 22px;border-radius:9px;background:#f97316;color:#fff;text-decoration:none;font-weight:800;">Read and share your article &rarr;</a></div><div style="padding:22px 36px;background:#0f172a;color:#94a3b8;font-size:12px;">This is a service message about your Tech Derby article.</div></div></body></html>`,
   });
 }
 
@@ -977,6 +998,11 @@ export default {
 
     await documents.publish({ documentId });
     const published = await documents.findOne({ documentId, status: 'published', populate: ['featuredImage'] });
+    try {
+      await sendAuthorPublishedEmail(published);
+    } catch (error) {
+      strapi.log.error(`[editorial] Article ${documentId} published but author notification failed`, error);
+    }
     try {
       await sendArticlePublishedEmail(published);
     } catch (error) {

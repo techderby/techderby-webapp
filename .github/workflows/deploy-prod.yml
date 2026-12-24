@@ -12,6 +12,9 @@ env:
   DOCKER_IMAGE_FRONTEND: ${{ secrets.DOCKERHUB_USERNAME }}/techderby-frontend
   DOCKER_IMAGE_CMS: ${{ secrets.DOCKERHUB_USERNAME }}/techderby-cms
 
+permissions:
+  contents: read
+
 jobs:
   build-and-push:
     name: Build & push images (prod)

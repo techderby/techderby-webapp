@@ -7,6 +7,9 @@ export default ({ env }) => ({
         host: env('SMTP_HOST', 'smtp-relay.brevo.com'),
         port: env.int('SMTP_PORT', 587),
         secure: env.bool('SMTP_SECURE', false),
+        connectionTimeout: 30_000,
+        greetingTimeout: 30_000,
+        socketTimeout: 60_000,
         auth: {
           user: env('SMTP_USER'),
           pass: env('SMTP_PASS'),

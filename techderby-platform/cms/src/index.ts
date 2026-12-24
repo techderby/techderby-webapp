@@ -1,4 +1,5 @@
 import { ARTICLE_CATEGORIES } from './constants/article-categories';
+import { ensureEmailQueue, startEmailQueue, stopEmailQueue } from './services/email-queue';
 import { MAILING_LIST_CATEGORIES } from './constants/mailing-list';
 
 const PUBLIC_ACTIONS = [
@@ -371,6 +372,8 @@ async function syncCmsAdministratorsToMembers() {
 
 export default {
   async bootstrap() {
+    await ensureEmailQueue(strapi);
+    startEmailQueue(strapi);
     try {
       await ensurePublicPermissions();
       await ensureAuthenticatedPermissions();
@@ -384,5 +387,8 @@ export default {
     } catch (error) {
       strapi.log.error('[bootstrap] Failed to synchronize permissions or user defaults', error);
     }
+  },
+  async destroy() {
+    await stopEmailQueue();
   },
 };

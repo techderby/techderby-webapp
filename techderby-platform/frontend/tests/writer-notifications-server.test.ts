@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import editorial from '../../cms/src/api/editorial/controllers/editorial';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+vi.mock('../../cms/src/services/email-queue', () => ({ enqueueEmail: vi.fn() }));
+import { enqueueEmail } from '../../cms/src/services/email-queue';
+
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 function setup() {
   vi.stubEnv('PUBLIC_FRONTEND_URL', 'https://techderby.org');
@@ -12,6 +15,7 @@ function setup() {
   const article = { id: 4, documentId: 'article-4', authorUserId: 7, title: '<Great article>', slug: 'great-article', excerpt: 'Summary', content: 'Article body', featuredImageUrl: '/uploads/image.jpg', workflowStatus: 'pending-review' };
   let committed = false;
   const send = vi.fn(async (message: unknown) => { expect(committed).toBe(true); expect(message).toEqual(expect.objectContaining({ to: writer.email })); });
+  vi.mocked(enqueueEmail).mockImplementation(async (message) => { await send(message); });
   const applicationQuery = {
     findOne: vi.fn(async () => application),
     update: vi.fn(async ({ data }) => Object.assign(application, data)),
@@ -91,13 +95,21 @@ describe('writer email notifications', () => {
     expect(ctx.badRequest).toHaveBeenCalled();
   });
 
-  it('keeps publishing and mailing-list processing successful when author email fails', async () => {
-    const { ctx, send, subscribers, log } = setup();
-    send.mockRejectedValueOnce(new Error('SMTP unavailable'));
+  it('rejects publication when its durable queue cannot be written', async () => {
+    const { ctx } = setup();
+    vi.mocked(enqueueEmail).mockRejectedValueOnce(new Error('Database unavailable'));
+    await expect(editorial.reviewArticle(ctx)).rejects.toThrow('Database unavailable');
+    expect(ctx.body).toBeUndefined();
+  });
+
+  it('queues publication messages without calling the SMTP provider', async () => {
+    const { ctx, send, subscribers } = setup();
+    vi.mocked(enqueueEmail).mockResolvedValueOnce(undefined);
     await editorial.reviewArticle(ctx);
     expect(ctx.body).toMatchObject({ data: { workflowStatus: 'published' } });
+    expect(enqueueEmail).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
     expect(subscribers).toHaveBeenCalled();
-    expect(log.error).toHaveBeenCalled();
   });
 
   it('does not send a publication email for rejected articles', async () => {

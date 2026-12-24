@@ -160,7 +160,7 @@ export default function InsightDetailPage() {
                 <img
                   src={toAssetUrl(insight.featuredImageUrl || insight.featuredImage)}
                   alt={insight.title}
-                  className="h-auto w-full rounded-2xl border border-slate-200 shadow-xl"
+                  className="aspect-video w-full rounded-2xl border border-slate-200 bg-slate-50 object-contain shadow-xl"
                   loading="lazy"
                 />
               </div>

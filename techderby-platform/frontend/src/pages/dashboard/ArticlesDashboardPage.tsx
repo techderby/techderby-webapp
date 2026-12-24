@@ -58,7 +58,12 @@ export default function ArticlesDashboardPage() {
 
   const unpublishMutation = useMutation({
     mutationFn: (documentId: string) => apiClient.unpublishArticleForAdmin(documentId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['articles-dashboard'] }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['articles-dashboard'] }),
+      queryClient.invalidateQueries({ queryKey: ['editorial-admin'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-editorial-overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['sidebar-article-stats'] }),
+    ]),
   });
 
   const deleteMutation = useMutation({

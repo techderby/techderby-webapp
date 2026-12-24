@@ -307,6 +307,44 @@ Reusable primitives in `frontend/src/components/ui`:
 
 ## 12. Next Steps Toward Deployment
 
+### Article email retry queue
+
+Article publication stores author and subscriber notifications in PostgreSQL's
+`td_email_jobs` table in the same transaction as publication. Queue insertion
+failure rolls back publication. The CMS creates the table at startup; its database
+role needs permission to create tables. Back up this table with the application
+database. Newsletter, event and writer-approval emails are not yet integrated.
+
+Each CMS process runs a worker every five seconds. Row locks and ten-minute leases
+coordinate workers and recover jobs after a restart. Failed delivery attempts use
+exponential backoff (one minute initially, capped at one hour), up to eight attempts.
+Unsubscribed recipients and no-longer-published articles are checked before sending.
+Successful or cancelled jobs have their message payload erased; failed jobs retain
+their payload for investigation and deliberate retry. Restrict database access:
+pending and failed payloads contain recipient addresses and email content.
+
+Monitor queue health without reading message content:
+
+```sql
+SELECT status, count(*), min(created_at) AS oldest
+FROM td_email_jobs GROUP BY status;
+```
+
+After correcting the delivery problem, an operator can retry a specific failed job:
+
+```sql
+UPDATE td_email_jobs
+SET status = 'pending', attempts = 0, available_at = CURRENT_TIMESTAMP,
+    locked_until = NULL, lease_token = NULL, last_error = NULL
+WHERE id = '<reviewed-job-uuid>' AND status = 'failed' AND payload IS NOT NULL;
+```
+
+Delivery is at-least-once: a crash after SMTP acceptance but before recording success
+can cause a duplicate. A `sent` state means provider acceptance, not confirmed inbox
+delivery. Review failed jobs regularly; there is no automatic failed-payload retention
+policy or retry dashboard yet. Delete resolved old failed payloads according to your
+data-retention policy. Do not manually retry jobs without checking for prior delivery.
+
 When ready, add:
 - CI pipeline for lint/test/build
 - environment-specific Docker Compose overrides

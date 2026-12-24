@@ -1,4 +1,6 @@
 import { activateWriterAccess } from '../../../utils/writer-access';
+import { randomUUID } from 'node:crypto';
+import { enqueueEmail } from '../../../services/email-queue';
 import { ARTICLE_CATEGORIES as CMS_ARTICLE_CATEGORIES } from '../../../constants/article-categories';
 import sanitizeHtml from 'sanitize-html';
 import {
@@ -499,7 +501,7 @@ async function sendWriterApplicationDecisionEmail(application: any) {
   });
 }
 
-async function sendAuthorPublishedEmail(article: any) {
+async function sendAuthorPublishedEmail(article: any, trx: any, notificationId: string) {
   if (!article?.authorUserId) return;
   const writer = await strapi.db.connection('up_users').where({ id: article.authorUserId }).first();
   if (!writer?.email) {
@@ -511,16 +513,16 @@ async function sendAuthorPublishedEmail(article: any) {
   const link = `${frontendUrl}/wire/${encodeURIComponent(article.slug)}`;
   const heading = 'Congratulations! Your article is published';
   const summary = `Your article, “${article.title}”, is now live on The Wire. Thank you for sharing your knowledge with the Tech Derby community.`;
-  await strapi.plugin('email').service('email').send({
+  await enqueueEmail({
     from: process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>',
     to: writer.email,
     subject: heading,
     text: `Hello ${name},\n\n${heading}\n\n${summary}\n\nRead and share your article: ${link}`,
     html: `<!doctype html><html><body style="margin:0;background:#eef2f7;font-family:Arial,sans-serif;"><div style="max-width:600px;margin:28px auto;background:#fff;border-radius:18px;overflow:hidden;"><div style="padding:28px 36px;background:#0f172a;color:#fff;font-size:24px;font-weight:800;">Tech Derby <span style="color:#38bdf8;">The Wire</span></div><div style="padding:36px;"><p>Hello ${escapeHtml(name)},</p><h1 style="color:#0f172a;font-size:28px;">${heading}</h1><p style="color:#475569;line-height:25px;">${escapeHtml(summary)}</p><a href="${escapeHtml(link)}" style="display:inline-block;padding:13px 22px;border-radius:9px;background:#f97316;color:#fff;text-decoration:none;font-weight:800;">Read and share your article &rarr;</a></div><div style="padding:22px 36px;background:#0f172a;color:#94a3b8;font-size:12px;">This is a service message about your Tech Derby article.</div></div></body></html>`,
-  });
+  }, `${notificationId}:author`, trx, undefined, article.documentId);
 }
 
-async function sendArticlePublishedEmail(article: any) {
+async function sendArticlePublishedEmail(article: any, trx: any, notificationId: string) {
   if (article.mailingListNotifiedAt) return;
   const subscribers = await strapi.db.query(SUBSCRIPTION_UID).findMany({
     select: ['id', 'email'],
@@ -561,12 +563,12 @@ async function sendArticlePublishedEmail(article: any) {
   const html = `<!doctype html><html><body style="margin:0;background:#eef2f7;font-family:Arial,sans-serif;"><table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px;background:#eef2f7;"><tr><td align="center"><table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden;"><tr><td style="height:5px;background:#0ea5e9"></td></tr><tr><td style="padding:28px 36px;background:#0f172a;color:#fff;font-size:24px;font-weight:800;">${logoMarkup}</td></tr>${articleImage ? `<tr><td><img src="${escapeHtml(articleImage)}" alt="" width="600" style="display:block;width:100%;height:auto;max-height:320px;object-fit:cover;"></td></tr>` : ''}<tr><td style="padding:36px;"><p style="margin:0 0 10px;color:#0284c7;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">New on The Wire</p><h1 style="margin:0;color:#0f172a;font-size:32px;line-height:39px;">${escapeHtml(article.title)}</h1><p style="margin:18px 0 8px;color:#64748b;font-size:13px;">By ${escapeHtml(article.author)}</p><p style="margin:12px 0 24px;color:#475569;font-size:16px;line-height:25px;">${escapeHtml(article.excerpt)}</p><a href="${escapeHtml(link)}" style="display:inline-block;padding:14px 24px;border-radius:9px;background:#f97316;color:#fff;text-decoration:none;font-weight:800;">Read the article &rarr;</a></td></tr><tr><td style="padding:24px 36px;background:#0f172a;color:#94a3b8;font-size:12px;">You received this because you joined the Tech Derby mailing list. <a href="${UNSUBSCRIBE_URL_PLACEHOLDER}" style="color:#38bdf8;text-decoration:none;">Unsubscribe</a>.</td></tr></table></td></tr></table></body></html>`;
   const text = `New on The Wire: ${article.title}\n\n${article.excerpt}\n\nRead: ${link}\n\nUnsubscribe: ${UNSUBSCRIBE_URL_PLACEHOLDER}`;
   const from = process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>';
-  let sent = 0;
+  let queued = 0;
   for (let index = 0; index < recipients.length; index += EMAIL_SEND_CONCURRENCY) {
     const batch = recipients.slice(index, index + EMAIL_SEND_CONCURRENCY);
     const results = await Promise.allSettled(batch.map((recipient) => {
       const links = unsubscribeLinks(recipient);
-      return strapi.plugin('email').service('email').send({
+      return enqueueEmail({
         from,
         to: recipient.email,
         subject: `New on The Wire: ${article.title}`,
@@ -574,14 +576,15 @@ async function sendArticlePublishedEmail(article: any) {
         text: text.split(UNSUBSCRIBE_URL_PLACEHOLDER).join(links.confirmation),
         attachments,
         headers: unsubscribeHeaders(recipient),
-      });
+      }, `${notificationId}:subscriber:${recipient.id}`, trx, recipient.id, article.documentId);
     }));
     results.forEach((result) => {
-      if (result.status === 'fulfilled') sent += 1;
-      else strapi.log.error('[editorial] Failed to send an article notification email', result.reason);
+      if (result.status === 'fulfilled') queued += 1;
+      else throw result.reason;
     });
   }
-  if (!sent) throw new Error('Article notification delivery failed for every active subscriber.');
+  if (!queued) throw new Error('Article notifications could not be queued for active subscribers.');
+  // This timestamp records durable scheduling, not confirmed inbox delivery.
   await strapi.db.query(POST_UID).update({
     where: { id: article.id },
     data: { mailingListNotifiedAt: new Date().toISOString() },
@@ -983,32 +986,30 @@ export default {
       }
     }
 
-    const updated = await documents.update({
-      documentId,
-      data: {
-        workflowStatus: status,
-        reviewNotes: reviewNotes || null,
-        mailingListNotifiedAt: status === 'published' ? null : existing.mailingListNotifiedAt ?? null,
-      },
-    });
-    if (status !== 'published') {
-      ctx.body = { data: serialiseArticle(updated) };
-      return;
-    }
+    const result = await strapi.db.transaction(async ({ trx }: any) => {
+      const updated = await documents.update({
+        documentId,
+        data: {
+          workflowStatus: status,
+          reviewNotes: reviewNotes || null,
+          mailingListNotifiedAt: status === 'published' ? null : existing.mailingListNotifiedAt ?? null,
+        },
+      });
+      if (status !== 'published') {
+        return serialiseArticle(updated);
+      }
 
-    await documents.publish({ documentId });
-    const published = await documents.findOne({ documentId, status: 'published', populate: ['featuredImage'] });
-    try {
-      await sendAuthorPublishedEmail(published);
-    } catch (error) {
-      strapi.log.error(`[editorial] Article ${documentId} published but author notification failed`, error);
-    }
-    try {
-      await sendArticlePublishedEmail(published);
-    } catch (error) {
-      strapi.log.error(`[editorial] Article ${documentId} published but mailing-list notification failed`, error);
-    }
-    ctx.body = { data: serialiseArticle(published) };
+      await documents.publish({ documentId });
+      const published = await documents.findOne({ documentId, status: 'published', populate: ['featuredImage'] });
+
+      // Content publication and all recipient jobs commit together. No SMTP runs
+      // in this request; queue insertion failures roll publication back.
+      const notificationId = `article:${documentId}:${randomUUID()}`;
+      await sendAuthorPublishedEmail(published, trx, notificationId);
+      await sendArticlePublishedEmail(published, trx, notificationId);
+      return serialiseArticle(published);
+    });
+    ctx.body = { data: result };
   },
 
   async unpublishArticle(ctx: any) {
@@ -1018,15 +1019,28 @@ export default {
     const existing = await documents.findOne({ documentId, status: 'published', populate: ['featuredImage'] });
     if (!existing) return ctx.notFound('Published article not found.');
 
-    try {
+    const updated = await strapi.db.transaction(async () => {
+      const draft = await documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] });
+      // Keep a real pending revision, but repair an empty/stale draft from the
+      // published copy before Strapi removes that copy during unpublication.
+      const source = draft && draft.workflowStatus !== 'published' && field(draft.content)
+        ? draft : existing;
+      const data: Record<string, any> = {};
+      for (const key of ['title', 'slug', 'content', 'contentFormat', 'author', 'authorUserId',
+        'excerpt', 'tags', 'category', 'featuredImageUrl', 'reviewNotes', 'mailingListNotifiedAt']) {
+        if (source[key] !== undefined) data[key] = source[key];
+      }
+      if (source.featuredImage !== undefined) data.featuredImage = source.featuredImage?.id ?? null;
+      for (const key of ['readCount', 'likeCount', 'commentCount']) {
+        data[key] = Math.max(Number(existing[key] ?? 0), Number(draft?.[key] ?? 0));
+      }
+      // Unpublished content remains a Strapi draft, but re-enters editorial review.
+      data.workflowStatus = 'pending-review';
+      await documents.update({ documentId, status: 'draft', data });
       await documents.unpublish({ documentId });
-    } catch {
-      await strapi.db.connection('insights').where({ document_id: documentId }).update({ published_at: null });
-    }
-
-    const updated = await documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] })
-      ?? await documents.findOne({ documentId, status: 'published', populate: ['featuredImage'] });
-    ctx.body = { data: serialiseArticle(updated ?? existing) };
+      return documents.findOne({ documentId, status: 'draft', populate: ['featuredImage'] });
+    });
+    ctx.body = { data: serialiseArticle(updated) };
   },
 
   async deleteArticle(ctx: any) {

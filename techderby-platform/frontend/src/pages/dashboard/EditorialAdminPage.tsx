@@ -48,6 +48,7 @@ export default function EditorialAdminPage() {
     queryFn: () => apiClient.getEditorialAdminOverview().then((response) => response.data),
   });
   const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['articles-dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['editorial-admin'] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard-editorial-overview'] }),
     queryClient.invalidateQueries({ queryKey: ['sidebar-article-stats'] }),

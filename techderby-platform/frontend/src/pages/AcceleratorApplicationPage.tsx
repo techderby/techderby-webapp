@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { sendWhatsAppNotification } from '../lib/whatsapp';
 import { apiClient } from '../lib/api';
 import { PageSeo } from '../components/PageSeo';
+import { isLinkedInUrl } from '../lib/linkedin-url';
 import { Button } from '../components/ui/Button';
 import { Container } from '../components/ui/Container';
 import { Input } from '../components/ui/Input';
@@ -96,7 +97,7 @@ export default function AcceleratorApplicationPage() {
       if (!formValues.country.trim()) nextErrors.country = 'Please select a country.';
       if (!formValues.linkedinUrl.trim()) {
         nextErrors.linkedinUrl = 'This field is required. Please input a valid URL.';
-      } else if (!isValidUrl(formValues.linkedinUrl.trim()) || !formValues.linkedinUrl.toLowerCase().includes('linkedin.com')) {
+      } else if (!isLinkedInUrl(formValues.linkedinUrl.trim())) {
         nextErrors.linkedinUrl = 'This field is required. Please input a valid URL.';
       }
     }

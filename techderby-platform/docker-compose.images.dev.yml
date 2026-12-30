@@ -22,12 +22,44 @@ services:
     networks:
       - techderby-dev
 
+  email:
+    image: ${DOCKER_IMAGE_EMAIL:-techderby/email}:${IMAGE_TAG:-dev-latest}
+    restart: unless-stopped
+    stop_grace_period: 2m
+    environment:
+      EMAIL_CLIENTS_JSON: '{"techderby-webapp":{"keys":["${DEV_EMAIL_KEY:?Missing private Dev email key}"],"scopes":["webapp"]}}'
+      SMTP_HOST: ${SMTP_HOST:?Dev SMTP host required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:?Dev SMTP user required}
+      SMTP_PASS: ${SMTP_PASS:?Dev SMTP password required}
+      SMTP_FROM: ${SMTP_FROM:-Tech Derby <hello@techderby.org>}
+    volumes:
+      - email_dev_data:/data
+    networks:
+      - techderby-dev
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const key = JSON.parse(process.env.EMAIL_CLIENTS_JSON)['techderby-webapp'].keys[0];
+          fetch('http://127.0.0.1:8080/api/internal/email/health',
+          {headers:{Authorization:'Bearer '+key}})
+          .then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   strapi:
     image: ${DOCKER_IMAGE_CMS:-techderby/cms}:${IMAGE_TAG:-dev-latest}
     container_name: techderby-dev-strapi
     restart: unless-stopped
     depends_on:
       postgres:
+        condition: service_healthy
+      email:
         condition: service_healthy
     environment:
       HOST: 0.0.0.0
@@ -51,9 +83,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-Tech Derby <hello@techderby.org>}
-      EMAIL_SERVICE_URL: ${EMAIL_SERVICE_URL:-}
-      EMAIL_SERVICE_CLIENT: ${EMAIL_SERVICE_CLIENT:-techderby-webapp}
-      EMAIL_SERVICE_API_KEY: ${EMAIL_SERVICE_API_KEY:-}
+      EMAIL_SERVICE_URL: ${EMAIL_SERVICE_URL-http://email:8080}
+      EMAIL_SERVICE_CLIENT: techderby-webapp
+      EMAIL_SERVICE_API_KEY: ${DEV_EMAIL_KEY:?Missing private Dev email key}
       PUBLIC_FRONTEND_URL: ${PUBLIC_FRONTEND_URL:-https://dev.techderby.org}
       PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:-https://cms-dev.techderby.org}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://dev.techderby.org}
@@ -76,6 +108,7 @@ services:
       - techderby-dev
 
 volumes:
+  email_dev_data:
   postgres_dev_data:
     name: techderby-platform_postgres_dev_data
   strapi_dev_uploads:

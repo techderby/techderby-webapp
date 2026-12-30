@@ -1,6 +1,6 @@
 name: Deploy — Dev (dev.techderby.org)
 
-# Triggers on push to the `develop` branch.
+# Triggers on push to the `dev` branch.
 # Builds Docker images, pushes to Docker Hub, then pulls on the server.
 # No repo clone needed on the server.
 
@@ -11,6 +11,11 @@ on:
 env:
   DOCKER_IMAGE_FRONTEND: ${{ secrets.DOCKERHUB_USERNAME }}/techderby-frontend
   DOCKER_IMAGE_CMS: ${{ secrets.DOCKERHUB_USERNAME }}/techderby-cms
+  DOCKER_IMAGE_EMAIL: ${{ secrets.DOCKERHUB_USERNAME }}/techderby-email
+
+concurrency:
+  group: deploy-techderby-dev
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -61,6 +66,15 @@ jobs:
             ${{ env.DOCKER_IMAGE_CMS }}:${{ steps.vars.outputs.image_tag }}
             ${{ env.DOCKER_IMAGE_CMS }}:dev-latest
 
+      - name: Build & push email image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./techderby-platform/email-service
+          push: true
+          tags: |
+            ${{ env.DOCKER_IMAGE_EMAIL }}:${{ steps.vars.outputs.image_tag }}
+            ${{ env.DOCKER_IMAGE_EMAIL }}:dev-latest
+
   deploy:
     name: Deploy to dev
     runs-on: ubuntu-latest
@@ -83,7 +97,10 @@ jobs:
 
       - name: Deploy on server
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEV_ENV: ${{ secrets.ENV_FILE_CONTENTS }}
         with:
+          envs: DEV_ENV
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
@@ -93,15 +110,23 @@ jobs:
             mkdir -p /opt/techderby/techderby-platform
             cd /opt/techderby/techderby-platform
 
-            printf '%s' '${{ secrets.ENV_FILE_CONTENTS }}' > .env.dev
-            echo "" >> .env.dev
+            umask 077
+            test -n "$DEV_ENV"
+            # Keep the private CMS credential stable across image upgrades.
+            if [ ! -s .dev-email-key ]; then
+              openssl rand -hex 32 > .dev-email-key
+            fi
+            chmod 600 .dev-email-key
+            printf '%s\n' "$DEV_ENV" > .env.dev
+            chmod 600 .env.dev
+            printf 'DEV_EMAIL_KEY=%s\n' "$(cat .dev-email-key)" >> .env.dev
             echo "IMAGE_TAG=${{ needs.build-and-push.outputs.image_tag }}" >> .env.dev
             echo "DOCKER_IMAGE_FRONTEND=${{ secrets.DOCKERHUB_USERNAME }}/techderby-frontend" >> .env.dev
             echo "DOCKER_IMAGE_CMS=${{ secrets.DOCKERHUB_USERNAME }}/techderby-cms" >> .env.dev
+            echo "DOCKER_IMAGE_EMAIL=${{ secrets.DOCKERHUB_USERNAME }}/techderby-email" >> .env.dev
 
             docker compose -p techderby-dev -f docker-compose.images.dev.yml --env-file .env.dev pull
-            docker rm -f techderby-dev-frontend techderby-dev-strapi techderby-dev-postgres 2>/dev/null || true
-            docker compose -p techderby-dev -f docker-compose.images.dev.yml --env-file .env.dev up -d --remove-orphans
+            docker compose -p techderby-dev -f docker-compose.images.dev.yml --env-file .env.dev up -d --remove-orphans --wait --wait-timeout 120
             docker image prune -f
 
       - name: Notify success

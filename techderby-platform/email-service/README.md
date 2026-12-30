@@ -2,6 +2,12 @@
 
 Independent Node 22.19+ service. No Strapi or LMS runtime required. Use one instance per local persistent volume (SQLite WAL); do not share it across hosts. Back up with a SQLite-aware tool, protect the volume like subscriber data, and monitor disk space. The CMS retains its PostgreSQL outbox; a message has one retry owner.
 
+## Automated Dev deployment
+
+On push to dev, the workflow publishes techderby-email alongside the CMS and frontend. Ensure Docker Hub permits pushing and server pulls for this repository. The Dev ENV_FILE_CONTENTS secret must contain SMTP_HOST, SMTP_USER, SMTP_PASS and a verified SMTP_FROM. Use a test SMTP sink or synthetic recipients; the queue sends real messages with live SMTP credentials.
+
+Leave EMAIL_SERVICE_URL absent to use the private http://email:8080 endpoint. Set EMAIL_SERVICE_URL= explicitly to revert CMS routing to direct SMTP. The server generates .dev-email-key once and shares it only with the CMS and email service. No public port or LMS access is enabled by this Dev stack. Preserve the project email_dev_data volume. Check service health with docker compose -p techderby-dev -f docker-compose.images.dev.yml --env-file .env.dev ps. Health checks verify authenticated HTTP, not SMTP acceptance.
+
 ## Start privately
 
 Supply SMTP_HOST, SMTP_PORT (587), SMTP_SECURE (false for STARTTLS, true for 465), SMTP_USER, SMTP_PASS, SMTP_FROM and EMAIL_CLIENTS_JSON through private environment configuration. Use independent random secrets (at least 32 characters); placeholders below must be replaced. Never ship keys in browser code.

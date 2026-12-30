@@ -1,3 +1,4 @@
+import { enqueueCampaign } from '../../../services/email-campaign';
 import { factories } from '@strapi/strapi';
 import { MAILING_LIST_CATEGORIES } from '../../../constants/mailing-list';
 import {
@@ -718,6 +719,20 @@ export default factories.createCoreController('api::mailing-list-subscription.ma
 		}
 
 		const includesAll = selectedSegments.some((segment: any) => Boolean(segment.include_all));
+		if (process.env.EMAIL_SERVICE_URL) {
+			const branded = prepareBrandedNewsletter(html);
+			const segments = includesAll ? null : selectedSegments.map((segment: any) => ({
+				id: segment.id, categories: segmentCategories(segment),
+			}));
+			const queued = await knex.transaction((trx: any) => enqueueCampaign(trx, {
+				subject, html: branded.html, attachments: branded.attachments,
+				text: htmlToPlainText(branded.html) + '\n\nUnsubscribe: ' + UNSUBSCRIBE_URL_PLACEHOLDER,
+			}, segments));
+			if (!queued) return ctx.badRequest('Selected segments do not contain any subscribers.');
+			ctx.body = { total: queued, queued, sent: 0, failed: 0,
+				segments: selectedSegments.map((segment: any) => ({ id: segment.id, name: segment.name })) };
+			return;
+		}
 		let subscribers: Array<{ id?: number; email?: string }> = [];
 
 		if (includesAll) {

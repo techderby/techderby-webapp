@@ -1,3 +1,5 @@
+import { sendEmail } from '../../../services/email-delivery';
+import { enqueueCampaign } from '../../../services/email-campaign';
 import { activateWriterAccess } from '../../../utils/writer-access';
 import { randomUUID } from 'node:crypto';
 import { enqueueEmail } from '../../../services/email-queue';
@@ -492,7 +494,7 @@ async function sendWriterApplicationDecisionEmail(application: any) {
   const html = `<!doctype html><html><body style="margin:0;background:#eef2f7;font-family:Arial,sans-serif;"><table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px;background:#eef2f7;"><tr><td align="center"><table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden;"><tr><td style="height:5px;background:#0ea5e9"></td></tr><tr><td style="padding:28px 36px;background:#0f172a;color:#fff;font-size:24px;font-weight:800;">Tech Derby <span style="color:#38bdf8;">The Wire</span></td></tr><tr><td style="padding:36px;"><p style="margin:0 0 12px;color:#64748b;">Hello ${escapeHtml(name)},</p><h1 style="margin:0;color:#0f172a;font-size:28px;line-height:35px;">${escapeHtml(heading)}</h1><p style="margin:18px 0;color:#475569;font-size:16px;line-height:25px;">${escapeHtml(summary)}</p>${notesMarkup}<a href="${escapeHtml(applicationUrl)}" style="display:inline-block;padding:13px 22px;border-radius:9px;background:#f97316;color:#fff;text-decoration:none;font-weight:800;">${escapeHtml(action)} &rarr;</a></td></tr><tr><td style="padding:22px 36px;background:#0f172a;color:#94a3b8;font-size:12px;">This is a service message about your Tech Derby writer application.</td></tr></table></td></tr></table></body></html>`;
   const text = `Hello ${name},\n\n${heading}\n\n${summary}${reviewNotes ? `\n\nReview feedback:\n${reviewNotes}` : ''}\n\n${action}: ${applicationUrl}`;
 
-  await strapi.plugin('email').service('email').send({
+  await sendEmail(strapi, {
     from: process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>',
     to: email,
     subject: heading,
@@ -524,7 +526,8 @@ async function sendAuthorPublishedEmail(article: any, trx: any, notificationId: 
 
 async function sendArticlePublishedEmail(article: any, trx: any, notificationId: string) {
   if (article.mailingListNotifiedAt) return;
-  const subscribers = await strapi.db.query(SUBSCRIPTION_UID).findMany({
+  const shared = Boolean(process.env.EMAIL_SERVICE_URL);
+  const subscribers = shared ? [] : await strapi.db.query(SUBSCRIPTION_UID).findMany({
     select: ['id', 'email'],
     where: { subscriptionStatus: 'subscribed' },
   });
@@ -536,7 +539,7 @@ async function sendArticlePublishedEmail(article: any, trx: any, notificationId:
         .map((recipient: MailingListRecipient) => [recipient.email, recipient]),
     ).values(),
   ] as MailingListRecipient[];
-  if (!recipients.length) return;
+  if (!shared && !recipients.length) return;
 
   const frontendUrl = (process.env.PUBLIC_FRONTEND_URL ?? 'http://localhost:3000').replace(/\/$/, '');
   const link = `${frontendUrl}/wire/${article.slug}`;
@@ -563,7 +566,10 @@ async function sendArticlePublishedEmail(article: any, trx: any, notificationId:
   const html = `<!doctype html><html><body style="margin:0;background:#eef2f7;font-family:Arial,sans-serif;"><table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px;background:#eef2f7;"><tr><td align="center"><table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden;"><tr><td style="height:5px;background:#0ea5e9"></td></tr><tr><td style="padding:28px 36px;background:#0f172a;color:#fff;font-size:24px;font-weight:800;">${logoMarkup}</td></tr>${articleImage ? `<tr><td><img src="${escapeHtml(articleImage)}" alt="" width="600" style="display:block;width:100%;height:auto;max-height:320px;object-fit:cover;"></td></tr>` : ''}<tr><td style="padding:36px;"><p style="margin:0 0 10px;color:#0284c7;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">New on The Wire</p><h1 style="margin:0;color:#0f172a;font-size:32px;line-height:39px;">${escapeHtml(article.title)}</h1><p style="margin:18px 0 8px;color:#64748b;font-size:13px;">By ${escapeHtml(article.author)}</p><p style="margin:12px 0 24px;color:#475569;font-size:16px;line-height:25px;">${escapeHtml(article.excerpt)}</p><a href="${escapeHtml(link)}" style="display:inline-block;padding:14px 24px;border-radius:9px;background:#f97316;color:#fff;text-decoration:none;font-weight:800;">Read the article &rarr;</a></td></tr><tr><td style="padding:24px 36px;background:#0f172a;color:#94a3b8;font-size:12px;">You received this because you joined the Tech Derby mailing list. <a href="${UNSUBSCRIBE_URL_PLACEHOLDER}" style="color:#38bdf8;text-decoration:none;">Unsubscribe</a>.</td></tr></table></td></tr></table></body></html>`;
   const text = `New on The Wire: ${article.title}\n\n${article.excerpt}\n\nRead: ${link}\n\nUnsubscribe: ${UNSUBSCRIBE_URL_PLACEHOLDER}`;
   const from = process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>';
-  let queued = 0;
+  let queued = shared ? await enqueueCampaign(trx, {
+    from, subject: `New on The Wire: ${article.title}`, html, text, attachments,
+  }, null, article.documentId) : 0;
+  if (shared && !queued) return;
   for (let index = 0; index < recipients.length; index += EMAIL_SEND_CONCURRENCY) {
     const batch = recipients.slice(index, index + EMAIL_SEND_CONCURRENCY);
     const results = await Promise.allSettled(batch.map((recipient) => {

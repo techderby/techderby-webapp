@@ -1,0 +1,22 @@
+{
+  "name": "techderby-email-service",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --import tsx --test service.test.js"
+  },
+  "dependencies": {
+    "nodemailer": "10.1.4",
+    "sanitize-html": "2.18.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.18"
+  }
+}

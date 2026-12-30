@@ -1,3 +1,4 @@
+import { sendEmail } from '../../../services/email-delivery';
 const NOTIFY_TO = 'technical@techderby.org';
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX = 5;
@@ -101,7 +102,7 @@ export default {
 </html>`;
 
     try {
-      await strapi.plugin('email').service('email').send({
+      await sendEmail(strapi, {
         to: NOTIFY_TO,
         subject: safeSubject,
         html,

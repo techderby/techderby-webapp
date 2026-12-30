@@ -1,3 +1,4 @@
+import { sendEmail } from '../../../services/email-delivery';
 const SAFE_FIELDS = [
   'id', 'username', 'email', 'firstName', 'lastName', 'bio',
   'location', 'occupation', 'skills', 'certifications', 'isVisible',
@@ -266,7 +267,7 @@ export default {
     const safeDisplayName = escapeHtml(displayName);
 
     try {
-      await strapi.plugin('email').service('email').send({
+      await sendEmail(strapi, {
         to: user.email,
         subject: 'Reset your Tech Derby password',
         html: `

@@ -1,6 +1,7 @@
 # Environment files — never commit real secrets
 techderby-platform/.env
 techderby-platform/.env.dev
+techderby-platform/.dev-email-key
 techderby-platform/.env.test
 techderby-platform/.env.prod
 techderby-platform/.env.example

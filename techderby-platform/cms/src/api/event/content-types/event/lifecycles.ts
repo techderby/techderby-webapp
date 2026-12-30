@@ -1,3 +1,4 @@
+import { enqueueCampaign } from '../../../../services/email-campaign';
 import nodemailer from 'nodemailer';
 import {
   unsubscribeHeaders,
@@ -139,12 +140,12 @@ async function sendPublishNotification(
   const pass = process.env.SMTP_PASS;
   const from = process.env.SMTP_FROM ?? 'Tech Derby <hello@techderby.org>';
 
-  if (!host || !user || !pass) {
+  if (!process.env.EMAIL_SERVICE_URL && (!host || !user || !pass)) {
     strapi.log.warn('Event publish notification skipped: SMTP settings are incomplete.');
     return false;
   }
 
-  const transporter = nodemailer.createTransport({
+  const transporter = process.env.EMAIL_SERVICE_URL ? null : nodemailer.createTransport({
     host,
     port,
     secure,
@@ -277,6 +278,13 @@ async function sendPublishNotification(
 </body>
 </html>`;
 
+  if (!transporter) {
+    const count = await strapi.db.connection.transaction((trx: any) => enqueueCampaign(trx, {
+      from, subject: isUpdate ? `Event updated: ${eventTitle}` : `You're invited: ${eventTitle}`,
+      text, html, attachments,
+    }));
+    return count > 0;
+  }
   let sent = 0;
   for (let index = 0; index < recipients.length; index += SEND_CONCURRENCY) {
     const batch = recipients.slice(index, index + SEND_CONCURRENCY);
@@ -312,7 +320,7 @@ export async function notifyEventSubscribers(
   if (!eventResult.publishedAt) return;
   if (!force && eventResult.mailingListNotifiedAt) return;
 
-  const subscribers = await strapi.db
+  const subscribers = process.env.EMAIL_SERVICE_URL ? [] : await strapi.db
     .query('api::mailing-list-subscription.mailing-list-subscription')
     .findMany({
       select: ['id', 'email'],
@@ -326,7 +334,7 @@ export async function notifyEventSubscribers(
     }))
     .filter((subscriber: MailingListRecipient) => Number.isInteger(subscriber.id) && subscriber.id > 0 && Boolean(subscriber.email));
 
-  if (recipients.length === 0) {
+  if (!process.env.EMAIL_SERVICE_URL && recipients.length === 0) {
     strapi.log.info('Event publish notification skipped: no mailing list subscribers found.');
     return;
   }
@@ -340,7 +348,7 @@ export async function notifyEventSubscribers(
       data: { mailingListNotifiedAt: new Date().toISOString() },
     });
 
-    strapi.log.info(`Event publish notification sent for event ${eventResult.id} to ${recipients.length} subscribers.`);
+    strapi.log.info(`Event notification ${process.env.EMAIL_SERVICE_URL ? 'queued' : 'sent'} for event ${eventResult.id}.`);
   } catch (error) {
     strapi.log.error(`Failed to send event publish notification for event ${eventResult.id}: ${String(error)}`);
   }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { sendEmail, snapshotMessage } from './email-delivery';
+import { CAMPAIGNS, personalize } from './email-campaign';
 
 const TABLE = 'td_email_jobs';
 const MAX_ATTEMPTS = 8;
@@ -13,14 +14,10 @@ export function retryDelay(attempt: number) {
 
 // Persist attachments with the message so later image edits cannot break retries.
 export async function enqueueEmail(message: any, key: string, trx: any, subscriptionId?: number, articleDocumentId?: string) {
-  const attachments = await Promise.all((message.attachments ?? []).map(async (attachment: any) => {
-    if (!attachment.path) return attachment;
-    const { path, ...rest } = attachment;
-    return { ...rest, content: (await readFile(path)).toString('base64'), encoding: 'base64' };
-  }));
+  const payload = await snapshotMessage(message);
   await trx(TABLE).insert({
     id: randomUUID(), dedupe_key: key,
-    payload: JSON.stringify({ ...message, attachments }), subscription_id: subscriptionId ?? null,
+    payload: JSON.stringify(payload), subscription_id: subscriptionId ?? null,
     article_document_id: articleDocumentId ?? null,
     status: 'pending', attempts: 0, available_at: new Date(), created_at: new Date(),
   }).onConflict('dedupe_key').ignore();
@@ -31,6 +28,13 @@ export async function ensureEmailQueue(app: any) {
   // Serialize schema setup across replicas. This queue is PostgreSQL-specific.
   await db.transaction(async (trx: any) => {
     await trx.raw('SELECT pg_advisory_xact_lock(74219031)');
+    if (!(await trx.schema.hasTable(CAMPAIGNS))) {
+      await trx.schema.createTable(CAMPAIGNS, (table: any) => {
+        table.uuid('id').primary();
+        table.bigInteger('remaining').notNullable();
+        table.jsonb('payload').notNullable();
+      });
+    }
     if (await trx.schema.hasTable(TABLE)) return;
     await trx.schema.createTable(TABLE, (table: any) => {
       table.uuid('id').primary();
@@ -72,13 +76,23 @@ export async function processEmailQueue(app: any) {
       return { ...row, lease_token: lease, attempts: row.attempts + 1 };
     });
     if (!job) return;
-    const owned = () => db(TABLE).where({ id: job.id, lease_token: job.lease_token, status: 'processing' });
+    const owned = (conn = db) => conn(TABLE).where({ id: job.id, lease_token: job.lease_token, status: 'processing' });
     try {
       const message = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
+      const finish = async (status: string) => {
+        const update = { status, payload: null, completed_at: new Date(), locked_until: null, last_error: null };
+        if (!message.campaign) return owned().update(update);
+        await db.transaction(async (trx: any) => {
+          if (!(await owned(trx).update(update))) return;
+          const campaign = () => trx(CAMPAIGNS).where({ id: message.campaign });
+          await campaign().decrement('remaining', 1);
+          await campaign().where({ remaining: 0 }).del();
+        });
+      };
       if (job.article_document_id) {
         const published = await app.documents('api::post.post').findOne({ documentId: job.article_document_id, status: 'published' });
         if (!published) {
-          await owned().update({ status: 'cancelled', payload: null, completed_at: new Date(), locked_until: null });
+          await finish('cancelled');
           continue;
         }
       }
@@ -86,12 +100,12 @@ export async function processEmailQueue(app: any) {
         const subscriber = await app.db.query('api::mailing-list-subscription.mailing-list-subscription')
           .findOne({ where: { id: job.subscription_id, subscriptionStatus: 'subscribed' } });
         if (!subscriber || subscriber.email.trim().toLowerCase() !== message.to.toLowerCase()) {
-          await owned().update({ status: 'cancelled', payload: null, completed_at: new Date(), locked_until: null });
+          await finish('cancelled');
           continue;
         }
       }
-      await app.plugin('email').service('email').send(message);
-      await owned().update({ status: 'sent', payload: null, completed_at: new Date(), locked_until: null, last_error: null });
+      await sendEmail(app, message.campaign ? await personalize(db, job, message) : message, job.id);
+      await finish('sent');
     } catch {
       const failed = job.attempts >= MAX_ATTEMPTS;
       await owned().update({ status: failed ? 'failed' : 'pending', locked_until: null,

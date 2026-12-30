@@ -61,6 +61,7 @@ type StoredDraft = {
 };
 
 type SendResult = {
+  queued?: number;
   segments?: Array<{ id: number; name: string }>;
   total: number;
   sent: number;
@@ -345,7 +346,7 @@ export default function NewsletterComposerPage() {
         {error ? <p className="mt-3 text-sm text-red-300">{error}</p> : null}
         {result ? (
           <p className={`mt-3 text-sm ${result.failed ? 'text-amber-300' : 'text-emerald-300'}`}>
-            Sent to {result.sent} of {result.total} subscribers
+            {result.queued ? `Queued for ${result.queued} subscribers` : `Sent to ${result.sent} of ${result.total} subscribers`}
             {result.failed ? `; ${result.failed} failed.` : '.'}
           </p>
         ) : null}

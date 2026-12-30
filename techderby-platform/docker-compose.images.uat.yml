@@ -51,6 +51,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-Tech Derby <hello@techderby.org>}
+      EMAIL_SERVICE_URL: ${EMAIL_SERVICE_URL:-}
+      EMAIL_SERVICE_CLIENT: ${EMAIL_SERVICE_CLIENT:-techderby-webapp}
+      EMAIL_SERVICE_API_KEY: ${EMAIL_SERVICE_API_KEY:-}
       PUBLIC_FRONTEND_URL: ${PUBLIC_FRONTEND_URL:-https://test.techderby.org}
       PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:-https://cms-test.techderby.org}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://test.techderby.org}

@@ -1,0 +1,20 @@
+services:
+  email:
+    build: ./email-service
+    restart: unless-stopped
+    stop_grace_period: 2m
+    ports:
+      - "127.0.0.1:${EMAIL_PORT:-18080}:8080"
+    environment:
+      EMAIL_CLIENTS_JSON: ${EMAIL_CLIENTS_JSON:?Configure separate email client credentials}
+      SMTP_HOST: ${SMTP_HOST:?SMTP host required}
+      SMTP_FROM: ${SMTP_FROM:?SMTP sender required}
+      SMTP_USER: ${SMTP_USER:?SMTP user required}
+      SMTP_PASS: ${SMTP_PASS:?SMTP password required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      BULK_INTERVAL_MS: ${BULK_INTERVAL_MS:-100}
+    volumes:
+      - email_data:/data
+volumes:
+  email_data:
